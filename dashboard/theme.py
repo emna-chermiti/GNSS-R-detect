@@ -272,6 +272,7 @@ header[data-testid="stHeader"] { display: none; }
   background: transparent; border-color: rgba(255, 255, 255, 0.16); color: var(--console-text);
 }
 .st-key-playbar button[data-variant="segmented_control"] p { color: var(--console-text); }
+.st-key-playbar button[data-variant="segmented_control"] { padding: 4px 11px; min-width: 0; }
 .st-key-playbar button[data-variant="segmented_control"][aria-checked="true"],
 .st-key-playbar button[data-variant="segmented_control"][kind="segmented_controlActive"] {
   background: #fff !important; border-color: #fff !important; color: var(--console) !important;
@@ -993,7 +994,40 @@ DARK_CSS = """
 .stButton > button[kind="primary"] { color: var(--text); }
 button[data-variant="segmented_control"][aria-checked="true"],
 button[data-variant="segmented_control"][aria-checked="true"] p { color: #0e131d !important; }
-.st-key-playbar .stButton > button[kind="primary"] p { color: var(--console); }
+/* Playback bar flips to a white control strip on the dark page. */
+.st-key-playbar {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(255, 255, 255, 0.7);
+  color: #172033;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.st-key-playbar .gnssr-play-label,
+.st-key-playbar [data-testid="stWidgetLabel"] p { color: #475467 !important; }
+.st-key-playbar .stButton > button {
+  background: #fff; border-color: rgba(23, 32, 51, 0.18); color: #172033;
+}
+.st-key-playbar .stButton > button p { color: #172033; }
+.st-key-playbar .stButton > button:hover { background: #f1f3f7; border-color: rgba(23, 32, 51, 0.35); color: #172033; }
+.st-key-playbar .stButton > button[kind="primary"],
+.st-key-playbar .stButton > button[kind="primary"]:hover { background: #172033; border-color: #172033; color: #fff; }
+.st-key-playbar .stButton > button[kind="primary"] p { color: #fff; }
+.st-key-playbar div[data-testid="stSlider"] [role="slider"] {
+  background: #172033 !important; box-shadow: 0 0 0 4px rgba(23, 32, 51, 0.14) !important;
+}
+.st-key-playbar div[data-testid="stSlider"] [data-baseweb="slider"] > div > div:first-child { background: rgba(23, 32, 51, 0.15) !important; }
+.st-key-playbar button[data-variant="segmented_control"] {
+  background: #fff; border-color: rgba(23, 32, 51, 0.18); color: #172033;
+}
+.st-key-playbar button[data-variant="segmented_control"] p { color: #172033; }
+.st-key-playbar button[data-variant="segmented_control"][aria-checked="true"] {
+  background: #172033 !important; border-color: #172033 !important;
+}
+.st-key-playbar button[data-variant="segmented_control"][aria-checked="true"] p { color: #fff !important; }
+.st-key-playbar [data-testid="stSelectbox"] [role="group"] {
+  background: #fff !important; border-color: rgba(23, 32, 51, 0.18) !important;
+}
+.stApp .st-key-playbar [data-testid="stSelectbox"] input { color: #172033 !important; -webkit-text-fill-color: #172033; }
+.st-key-playbar [data-testid="stSelectbox"] svg { fill: #667085; color: #667085; }
 .gnssr-tooltip::after { background: #e7ebf3; color: #111827; }
 .gnssr-tooltip::before { border-top-color: #e7ebf3; }
 .gnssr-table-wrap.scroll .gnssr-tooltip::before { border-top-color: transparent; border-bottom-color: #e7ebf3; }
