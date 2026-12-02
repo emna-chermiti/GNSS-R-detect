@@ -1,0 +1,9 @@
+# Runtime dependencies
+numpy>=2.0
+scipy>=1.13
+pandas>=2.2
+plotly>=5.22
+streamlit>=1.50
+
+# Test dependency
+pytest>=8.0
