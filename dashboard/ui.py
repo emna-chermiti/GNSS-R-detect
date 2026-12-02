@@ -7,7 +7,7 @@ import html
 import pandas as pd
 import streamlit as st
 
-from dashboard.backend.config import HEALTH, PROJECT_TAGLINE, SIMULATION_BANNER, S4_CHANNELS
+from dashboard.backend.config import HEALTH, SIMULATION_BANNER, S4_CHANNELS
 from dashboard.backend.health import Classification, HealthFlag
 from dashboard.backend.source import Event, Frame
 from dashboard.glossary import GLOSSARY_GROUPS, PANEL_TIPS, TERM_TIPS, meta_tip
@@ -62,12 +62,15 @@ def health_state(frame: Frame) -> str:
 
 
 def channel_state(snr_db: float) -> str:
-    """Map an SNR value to an operating state using configured limits."""
-    if snr_db >= HEALTH["snr_full_db"]:
-        return "ok"
+    """Map an SNR value to an operating state using configured limits.
+
+    The state matches the LOW_SNR health flag: a channel is OK while it is at or
+    above the low-SNR limit. SNR between that limit and ``snr_full_db`` only earns
+    a partial confidence score; it is not a warning, so it is not shown as one.
+    """
     if snr_db >= HEALTH["low_snr_db"]:
-        return "warn"
-    return "fault"
+        return "ok"
+    return HEALTH["flag_severity"]["LOW_SNR"]
 
 
 def calibration_state(error_db: float) -> str:
@@ -128,60 +131,6 @@ def measurement_state(frame: Frame) -> tuple[str, str]:
 def lna_state(enabled: bool) -> str:
     """Map an LNA enable bit to an operating state."""
     return "ok" if enabled else "fault"
-
-
-def topbar(frame: Frame, source_label: str = "DEMO STREAM") -> str:
-    """Build the compact instrument status bar."""
-    flags = frame.health.flags
-    hw_state = health_state(frame)
-    mode_label = MODE_LABELS.get(frame.mode, frame.mode.upper())
-    mode_class = "active" if frame.mode == "measurement" else (
-        "cal" if frame.mode == "rf_calibration" else "noise"
-    )
-    chips = "".join(
-        (
-            chip(
-                f"HEALTH {frame.health.confidence:.1f}%",
-                hw_state,
-                TERM_TIPS["Confidence"],
-            ),
-            chip(
-                f"DIR {frame.signal.direct_snr_db:.1f} dB",
-                channel_state(frame.signal.direct_snr_db),
-                TERM_TIPS["Direct SNR"],
-            ),
-            chip(
-                f"REFL {frame.signal.reflected_snr_db:.1f} dB",
-                channel_state(frame.signal.reflected_snr_db),
-                TERM_TIPS["Reflected SNR"],
-            ),
-            chip(
-                f"CAL {abs(frame.hardware.calibration_error_db):.2f} dB",
-                calibration_state(frame.hardware.calibration_error_db),
-                TERM_TIPS["Cal error"],
-            ),
-            chip(
-                "HW OK" if not flags else f"HW {len(flags)} FLAG" + ("S" if len(flags) != 1 else ""),
-                hw_state,
-                TERM_TIPS["Flags"],
-            ),
-        )
-    )
-    return f"""
-    <div class="gnssr-topbar">
-      <div class="gnssr-brand">
-        <span class="name">GNSS-R Smart Instrument</span>
-        <span class="sub">{_escape(PROJECT_TAGLINE)}</span>
-      </div>
-      <div class="gnssr-status-row">{chips}</div>
-      <div class="gnssr-topmeta">
-        <span class="time">T+ {format_clock(frame.timestamp_s)}</span>
-        <span class="frame">FRAME {frame.frame_index + 1:,}</span>
-        <span class="source" title="{_escape(SIMULATION_BANNER)}">{source_label}</span>
-        <span class="mode {mode_class}">{mode_label}</span>
-      </div>
-    </div>
-    """
 
 
 def scenario_status(frame: Frame, at_end: bool, window_s: int) -> None:
@@ -355,9 +304,38 @@ def glossary() -> None:
     )
 
 
-def event_feed(events: list[Event], limit: int = 8) -> None:
-    """Render the most recent events as a compact severity-coded feed."""
-    if not events:
+def event_feed(
+    events: list[Event],
+    limit: int = 8,
+    active_flags: tuple[HealthFlag, ...] = (),
+    flag_onsets: dict[str, float] | None = None,
+) -> None:
+    """Render the most recent events as a compact severity-coded feed.
+
+    Active warning and fault flags are pinned above the routine events with the
+    time they were first raised, so a persistent problem never scrolls out of
+    view. Pinned rows take slots from ``limit`` but always leave room for two
+    recent events.
+    """
+    onsets = flag_onsets or {}
+    order = {"fault": 0, "warn": 1}
+    pinned = sorted(
+        (flag for flag in active_flags if flag.severity in order),
+        key=lambda flag: (order[flag.severity], onsets.get(flag.code, 0.0)),
+    )
+    def since(code: str) -> str:
+        return f"<br>since {format_clock(onsets[code])[3:]}" if code in onsets else ""
+
+    pinned_rows = "".join(
+        f'<div class="gnssr-event {flag.severity} pinned">'
+        f'<span class="t">ACTIVE{since(flag.code)}</span>'
+        f'<span class="led"></span>'
+        f'<span class="msg"><strong>{_escape(flag.code)}</strong> · '
+        f"{_escape(flag.message)}</span></div>"
+        for flag in pinned
+    )
+    limit = max(2, limit - len(pinned))
+    if not events and not pinned_rows:
         st.markdown(
             '<div class="gnssr-events"><div class="gnssr-event info">'
             '<span class="t">--:--</span><span class="led"></span>'
@@ -365,7 +343,7 @@ def event_feed(events: list[Event], limit: int = 8) -> None:
             unsafe_allow_html=True,
         )
         return
-    rows = "".join(
+    rows = pinned_rows + "".join(
         f'<div class="gnssr-event {event.level}">'
         f'<span class="t">{format_clock(event.timestamp_s)[3:]}</span>'
         f'<span class="led"></span>'

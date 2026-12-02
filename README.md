@@ -39,7 +39,7 @@ The toolbar carries the health and channel indicators, simulated clock, `DEMO ST
 
 Every KPI, panel title, table column, and unit carries a small `?` with a plain-English definition on hover. The Telemetry tab ends with an **About & glossary** card that explains the instrument and the core signal, RF, health, and telemetry terms.
 
-The session opens with 180 s of preloaded demo history so charts and diagnostics are populated immediately. Reset returns the selected scenario to frame zero. Playback advances five simulated seconds per refresh at 4 Hz by default, and Step advances one frame. Live updates are scoped to the active tab and keep the existing Plotly canvases visible, so resumed playback does not blank or fade the charts at any time window.
+The session, and every scenario or seed switch, opens with 180 s of preloaded demo history so charts and diagnostics are populated immediately. Reset returns the selected scenario to frame zero. Playback advances five simulated seconds per refresh at 4 Hz by default, and Step advances one frame. Live updates are scoped to the active tab and keep the existing Plotly canvases visible, so resumed playback does not blank or fade the charts at any time window.
 
 The source badge never says `LIVE`: the dashboard uses `SimulatedSource` only. A full synthetic-data disclosure remains visible in the sidebar.
 

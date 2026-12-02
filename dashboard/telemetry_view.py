@@ -200,7 +200,7 @@ def render_telemetry(frame: Frame, events: list[Event]) -> None:
 
     with right:
         with st.container(border=True):
-            ui.panel_header("Event log", f"{len(events)} EVENTS", "amber")
+            ui.panel_header("Event log", f"{len(events)} EVENTS", "blue")
             if events:
                 info = sum(event.level == "info" for event in events)
                 warn = sum(event.level == "warn" for event in events)

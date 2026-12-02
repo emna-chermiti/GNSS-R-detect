@@ -12,19 +12,62 @@ from dashboard.backend.config import HEALTH
 from dashboard.backend.signal_model import RciResult
 from dashboard.backend.source import Frame
 
-# Restrained instrument palette. Direct is cyan; reflected is amber; blue is the
-# secondary quantity; green/amber/red are state colours only; cyan is selection.
-DIRECT = "#22d3ee"
-REFLECTED = "#fbbf24"
-BLUE = "#60a5fa"
-GREEN = "#34d399"
-AMBER = "#fbbf24"
-RED = "#f87171"
-MUTED = "#7c8aa5"
-GRID = "#1a2a3e"
-BORDER = "#263b55"
-CARD = "#09131e"
-TEXT = "#e8f0fa"
+# Light workbench palette (matches theme.py). Direct is steel blue and reflected
+# is muted gold; green/orange/red are state colours only, and the warning orange
+# is kept clearly apart from the reflected gold.
+DIRECT = "#3d6f91"
+REFLECTED = "#b8892d"
+BLUE = "#5b7ea6"
+GREEN = "#2f9e44"
+AMBER = "#d9480f"
+RED = "#c92a2a"
+MUTED = "#6b7280"
+GRID = "#eceff3"
+BORDER = "#c9cfd6"
+CARD = "#ffffff"
+TEXT = "#1f2328"
+AXIS = "#4b5563"  # axis ticks and titles: readable on white
+
+# Dark mode: the same charts recoloured so lines and labels keep their contrast
+# on the dark panels. Backgrounds are transparent, so only inks change.
+DARK_PANEL = "#161c29"
+_DARK_COLOURS = {
+    TEXT: "#e7ebf3",
+    AXIS: "#b1b9c9",
+    MUTED: "#8d97ab",
+    GRID: "#252e41",
+    BORDER: "#3a4458",
+    DIRECT: "#74a9d1",
+    REFLECTED: "#d8a94c",
+    BLUE: "#8fb2d8",
+    GREEN: "#4fc56d",
+    AMBER: "#f2803f",
+    RED: "#f26060",
+    "#9aa3ad": "#7d889c",
+    "rgba(107, 114, 128, 0.08)": "rgba(177, 185, 201, 0.10)",
+}
+
+
+def recolor(fig: go.Figure, dark: bool) -> go.Figure:
+    """Return ``fig`` unchanged in light mode, or with the dark palette applied."""
+    if not dark:
+        return fig
+
+    def walk(node: Any, key: str | None = None) -> Any:
+        if isinstance(node, dict):
+            return {k: walk(v, k) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v, key) for v in node]
+        if isinstance(node, str):
+            low = node.lower()
+            if low in ("#ffffff", "#fff"):
+                # White surfaces (hover boxes) go dark; white text stays white.
+                return DARK_PANEL if key == "bgcolor" else node
+            return _DARK_COLOURS.get(low, node)
+        return node
+
+    return go.Figure(walk(fig.to_dict()))
+
 
 PLOT_CONFIG = {
     "displayModeBar": False,
@@ -37,9 +80,9 @@ _SHARED_TEMPLATE = go.layout.Template(
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(
-            family="Inter, Segoe UI, Roboto, Arial, sans-serif",
+            family="IBM Plex Sans, Segoe UI, Roboto, Arial, sans-serif",
             color=TEXT,
-            size=10,
+            size=11,
         ),
         title=dict(font=dict(size=11, color=TEXT), x=0.0),
         margin=dict(l=6, r=10, t=24, b=8),
@@ -48,8 +91,8 @@ _SHARED_TEMPLATE = go.layout.Template(
             bgcolor=CARD,
             bordercolor=BORDER,
             font=dict(
-                family="JetBrains Mono, Cascadia Mono, Consolas, monospace",
-                size=9,
+                family="IBM Plex Mono, Cascadia Mono, Consolas, monospace",
+                size=11,
                 color=TEXT,
             ),
         ),
@@ -59,9 +102,10 @@ _SHARED_TEMPLATE = go.layout.Template(
             y=1.015,
             x=0,
             bgcolor="rgba(0,0,0,0)",
-            font=dict(color=MUTED, size=9),
+            font=dict(color=MUTED, size=11),
         ),
         xaxis=dict(
+            automargin=True,
             showgrid=True,
             gridcolor=GRID,
             gridwidth=0.5,
@@ -69,13 +113,14 @@ _SHARED_TEMPLATE = go.layout.Template(
             linecolor=BORDER,
             linewidth=0.5,
             tickfont=dict(
-                color=MUTED,
-                size=8,
-                family="JetBrains Mono, Cascadia Mono, Consolas, monospace",
+                color=AXIS,
+                size=11,
+                family="IBM Plex Mono, Cascadia Mono, Consolas, monospace",
             ),
-            title=dict(font=dict(color=MUTED, size=8)),
+            title=dict(font=dict(color=AXIS, size=11)),
         ),
         yaxis=dict(
+            automargin=True,
             showgrid=True,
             gridcolor=GRID,
             gridwidth=0.5,
@@ -83,11 +128,11 @@ _SHARED_TEMPLATE = go.layout.Template(
             linecolor=BORDER,
             linewidth=0.5,
             tickfont=dict(
-                color=MUTED,
-                size=8,
-                family="JetBrains Mono, Cascadia Mono, Consolas, monospace",
+                color=AXIS,
+                size=11,
+                family="IBM Plex Mono, Cascadia Mono, Consolas, monospace",
             ),
-            title=dict(font=dict(color=MUTED, size=8)),
+            title=dict(font=dict(color=AXIS, size=11)),
         ),
     )
 )
@@ -116,7 +161,7 @@ def _empty(fig: go.Figure, text: str) -> go.Figure:
         y=0.5,
         xref="paper",
         yref="paper",
-        font=dict(color=MUTED, size=9),
+        font=dict(color=MUTED, size=11),
     )
     return fig
 
@@ -172,6 +217,95 @@ def snr_history_figure(
     return _apply(fig, 236)
 
 
+
+def signal_history_figure(
+    history: list[dict[str, Any]],
+    window_s: int | None = None,
+    current_frame: int | None = None,
+) -> go.Figure:
+    """Plot channel SNR (left axis) and corrected reflectivity (right axis) by frame.
+
+    A boxed plot area with a labelled playhead at the current frame, used by the
+    Signal tab's main history panel.
+    """
+    rows = _window(history, window_s)
+    x = [int(row["frame"]) + 1 for row in rows]
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=x,
+            y=[float(row["direct_snr_db"]) for row in rows],
+            mode="lines",
+            name="Direct SNR",
+            line=dict(color=DIRECT, width=1.5),
+            hovertemplate="%{y:.1f} dB",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=x,
+            y=[float(row["reflected_snr_db"]) for row in rows],
+            mode="lines",
+            name="Reflected SNR",
+            line=dict(color=REFLECTED, width=1.5),
+            hovertemplate="%{y:.1f} dB",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=x,
+            y=[float(row["corrected_db"]) for row in rows],
+            mode="lines",
+            name="R corrected",
+            yaxis="y2",
+            line=dict(color="#9aa3ad", width=1.1),
+            hovertemplate="%{y:+.2f} dB",
+        )
+    )
+    if not rows:
+        _empty(fig, "Waiting for the first frame")
+    corrected = [float(row["corrected_db"]) for row in rows]
+    right_range = None
+    if corrected:
+        lo, hi = min(corrected), max(corrected)
+        pad = max(3.0, 2.0 * (hi - lo))  # keep ±0.1 dB residual noise from filling the plot
+        right_range = [lo - pad, hi + pad]
+    axis_box = dict(showline=True, linecolor=BORDER, linewidth=1, mirror=True, ticks="outside", ticklen=4, tickcolor=BORDER)
+    fig.update_layout(
+        xaxis=dict(title_text="Frame", **axis_box),
+        yaxis=dict(title_text="SNR (dB)", **axis_box),
+        yaxis2=dict(
+            title=dict(text="R corrected (dB)", font=dict(color=AXIS, size=11)),
+            overlaying="y",
+            side="right",
+            range=right_range,
+            automargin=True,
+            tickformat=".1f",
+            showgrid=False,
+            zeroline=False,
+            tickfont=dict(color=AXIS, size=11, family="IBM Plex Mono, Cascadia Mono, Consolas, monospace"),
+        ),
+        margin=dict(l=8, r=8, t=34, b=8),
+        legend=dict(y=1.06),
+    )
+    if current_frame is not None and rows:
+        fig.add_vline(x=current_frame, line_color=TEXT, line_width=1.2)
+        for y_pos, y_anchor in ((1.0, "bottom"), (0.0, "top")):
+            fig.add_annotation(
+                x=current_frame,
+                y=y_pos,
+                xref="x",
+                yref="paper",
+                yanchor=y_anchor,
+                text=f"<b>{current_frame}</b>",
+                showarrow=False,
+                bgcolor="#3b4350",
+                bordercolor="#3b4350",
+                borderpad=3,
+                font=dict(color="#ffffff", size=11),
+            )
+    return _apply(fig, 470)
+
 def channel_quality_figure(
     frame: Frame,
     low_snr_db: float = HEALTH["low_snr_db"],
@@ -199,8 +333,8 @@ def channel_quality_figure(
             text=labels,
             textposition="outside",
             textfont=dict(
-                family="JetBrains Mono, Cascadia Mono, Consolas, monospace",
-                size=8,
+                family="IBM Plex Mono, Cascadia Mono, Consolas, monospace",
+                size=11,
                 color=TEXT,
             ),
             cliponaxis=False,
@@ -211,7 +345,7 @@ def channel_quality_figure(
     fig.add_vline(x=low_snr_db, line_dash="dot", line_color=AMBER, line_width=0.8)
     fig.add_vline(x=full_snr_db, line_dash="dot", line_color=GREEN, line_width=0.7)
     fig.update_xaxes(title_text="SNR (dB)", range=[x_min, x_max])
-    fig.update_yaxes(showgrid=False, tickfont=dict(color=MUTED, size=9))
+    fig.update_yaxes(showgrid=False, tickfont=dict(color=MUTED, size=11))
     fig.update_layout(bargap=0.4, margin=dict(l=6, r=6, t=10, b=8))
     return _apply(fig, 236, legend=False)
 
@@ -258,7 +392,7 @@ def correlation_figure(frame: Frame) -> go.Figure:
         showarrow=False,
         xshift=8,
         yshift=8,
-        font=dict(color=DIRECT, size=8),
+        font=dict(color=DIRECT, size=11),
     )
     fig.add_annotation(
         x=float(signal.reflected_peak_lag_chips),
@@ -267,7 +401,7 @@ def correlation_figure(frame: Frame) -> go.Figure:
         showarrow=False,
         xshift=8,
         yshift=-12,
-        font=dict(color=REFLECTED, size=8),
+        font=dict(color=REFLECTED, size=11),
     )
     fig.update_xaxes(title_text="Code lag (chips)", range=[-3.0, 3.0])
     fig.update_yaxes(title_text="Correlation amplitude")
@@ -293,7 +427,7 @@ def rci_figure(
         fig.add_hrect(
             y0=-threshold,
             y1=threshold,
-            fillcolor="rgba(251, 191, 36, 0.09)",
+            fillcolor="rgba(107, 114, 128, 0.08)",
             line_width=0,
             layer="below",
         )
@@ -328,7 +462,7 @@ def calibration_figure(
     fig.add_hrect(
         y0=-warn_db,
         y1=warn_db,
-        fillcolor="rgba(52, 211, 153, 0.07)",
+        fillcolor="rgba(47, 158, 68, 0.06)",
         line_width=0,
         layer="below",
     )
@@ -373,7 +507,7 @@ def detector_figure(
     fig.add_hrect(
         y0=min_v,
         y1=max_v,
-        fillcolor="rgba(52, 211, 153, 0.07)",
+        fillcolor="rgba(47, 158, 68, 0.06)",
         line_width=0,
         layer="below",
     )
@@ -420,7 +554,7 @@ def confidence_figure(
             name="Confidence",
             line=dict(color=GREEN, width=1.7),
             fill="tozeroy",
-            fillcolor="rgba(52, 211, 153, 0.10)",
+            fillcolor="rgba(47, 158, 68, 0.08)",
         )
     )
     if not y:

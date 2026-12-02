@@ -45,11 +45,11 @@ def test_dashboard_renders_toolbar_tabs_and_charts():
     app = _run_app()
 
     labels = [
-        "01 · Overview",
-        "02 · Signal",
-        "03 · Hardware",
-        "04 · Health",
-        "05 · Telemetry",
+        "Overview",
+        "Signal",
+        "Hardware",
+        "Health",
+        "Telemetry",
     ]
     assert not app.exception
     assert [tab.label for tab in app.tabs] == labels
@@ -70,7 +70,7 @@ def test_dashboard_renders_toolbar_tabs_and_charts():
     assert sum('class="gnssr-tooltip"' in value for value in markup) >= 8
     assert any("System health at a glance" in value for value in markup)
     assert any("About &amp; glossary" in value or "About & glossary" in value for value in markup)
-    assert {button.label for button in app.button} >= {"RESUME", "STEP", "RESET"}
+    assert {button.label for button in app.button} >= {"Resume", "Step", "Reset"}
     assert {download.label for download in app.download_button} >= {
         "HISTORY CSV",
         "EVENT CSV",
@@ -82,12 +82,12 @@ def test_dashboard_renders_toolbar_tabs_and_charts():
 def test_dashboard_step_reset_and_scenario_change():
     app = _run_app()
 
-    _button(app, "STEP").click().run()
+    _button(app, "Step").click().run()
     assert not app.exception
     assert app.session_state["source"].frame_count == 181
     assert app.session_state["current"].timestamp_s == 180.0
 
-    _button(app, "RESET").click().run()
+    _button(app, "Reset").click().run()
     assert not app.exception
     assert app.session_state["source"].frame_count == 1
     assert app.session_state["current"].timestamp_s == 0.0
@@ -98,7 +98,30 @@ def test_dashboard_step_reset_and_scenario_change():
     scenario.set_value("surface_change").run()
     assert not app.exception
     assert app.session_state["active_scenario"] == "surface_change"
-    assert app.session_state["source"].frame_count == 1
+    # A scenario switch opens with the same prefilled history as the first load.
+    assert app.session_state["source"].frame_count == 180
+
+
+
+def test_active_fault_stays_pinned_in_overview_timeline():
+    app = _run_app()
+    scenario = next(
+        element for element in app.selectbox if element.label == "Scenario"
+    )
+    scenario.set_value("hardware_degradation").run()
+    assert not app.exception
+    # The gain fault is raised during the frame 120-124 calibration; by frame 180
+    # routine calibration events would push it out of a plain five-row feed.
+    assert "GAIN_FAULT" in app.session_state["flag_onsets"]
+    timeline = [
+        str(element.value)
+        for element in app.markdown
+        if "gnssr-events" in str(element.value)
+    ]
+    assert any(
+        'class="gnssr-event fault pinned"' in value and "GAIN_FAULT" in value
+        for value in timeline
+    )
 
 
 def test_history_and_event_csv_exports_are_well_formed():
@@ -210,3 +233,15 @@ def test_history_figures_accept_calibration_data():
     detector = detector_figure(history, 0.55, 1.95)
     assert len(calibration.data[0].x) == 125
     assert len(detector.data[0].x) == 125
+
+
+def test_theme_toggle_switches_to_dark_and_back():
+    app = _run_app()
+    assert app.session_state["dark_mode"] is False
+    app.button(key="theme_toggle").click().run()
+    assert app.session_state["dark_mode"] is True
+    assert app.query_params.get("theme") in ("dark", ["dark"])
+    assert any("color-scheme: dark" in md.value for md in app.markdown)
+    app.button(key="theme_toggle").click().run()
+    assert app.session_state["dark_mode"] is False
+    assert not any("color-scheme: dark" in md.value for md in app.markdown)

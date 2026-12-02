@@ -13,21 +13,24 @@ from dashboard import ui
 from dashboard.common import format_age, format_mode, format_penalty, format_signed
 from dashboard.figures import (
     PLOT_CONFIG,
+    recolor,
     calibration_figure,
     channel_quality_figure,
     confidence_figure,
     correlation_figure,
     rci_figure,
+    signal_history_figure,
     snr_history_figure,
 )
+from dashboard import workbench
 
 # Tab subtitles - plain English explanations
 TAB_SUBTITLES = {
-    "01 · Overview": "System health at a glance: confidence, reflectivity, calibration, and the diagnostic verdict.",
-    "02 · Signal": "Correlation peaks, SNR history, and the raw vs. corrected reflectivity budget.",
-    "03 · Hardware": "RF chain topology, switch states, detector/ADC readings, and calibration history.",
-    "04 · Health": "Confidence breakdown, active flags, monitor matrix, and classifier evidence.",
-    "05 · Telemetry": "Raw packet hex dumps, decoded payloads, MCU flags, and event log export.",
+    "Overview": "System health at a glance: confidence, reflectivity, calibration, and the diagnostic verdict.",
+    "Signal": "Hardware signal flow, SNR and reflectivity history, correlation peaks, and the reflectivity budget.",
+    "Hardware": "RF chain topology, switch states, detector/ADC readings, and calibration history.",
+    "Health": "Confidence breakdown, active flags, monitor matrix, and classifier evidence.",
+    "Telemetry": "Raw packet hex dumps, decoded payloads, MCU flags, and event log export.",
 }
 
 def _verdict_banner(frame: Frame) -> None:
@@ -59,7 +62,8 @@ def _window_label(window_s: int) -> str:
 
 def _chart(fig: Any, key: str) -> None:
     """Render a responsive Plotly chart without the mode bar."""
-    st.plotly_chart(fig, width="stretch", config=PLOT_CONFIG, key=key)
+    fig = recolor(fig, bool(st.session_state.get("dark_mode", False)))
+    st.plotly_chart(fig, width="stretch", config=PLOT_CONFIG, theme=None, key=key)
 
 
 def _overview_diagnostics(frame: Frame) -> list[tuple[str, str, str]]:
@@ -81,6 +85,7 @@ def render_overview(
     events: list[Event],
     at_end: bool,
     window_s: int,
+    flag_onsets: dict[str, float] | None = None,
 ) -> None:
     """Render the overview showcase."""
     # One-line verdict banner at the top
@@ -163,7 +168,12 @@ def render_overview(
     with right:
         with st.container(border=True):
             ui.panel_header("Event timeline", f"{len(events)} LOGGED")
-            ui.event_feed(events, limit=5)
+            ui.event_feed(
+                events,
+                limit=5,
+                active_flags=frame.health.flags,
+                flag_onsets=flag_onsets,
+            )
             st.caption(
                 f"{frame.crc_errors} CRC errors · "
                 f"{frame.hardware.measurement_gap_frames} frame measurement gap."
@@ -172,52 +182,96 @@ def render_overview(
     if at_end:
         st.info(
             "Scenario complete. Reset to replay, or select another scenario in "
-            "the control panel."
+            "the playback bar."
         )
+
+
+def _signal_history_table(history: list[dict[str, Any]]) -> None:
+    """Tabular view of the most recent frames for the history panel."""
+    rows = [
+        {
+            "Frame": int(row["frame"]) + 1,
+            "Time": ui.format_clock(float(row["time_s"])),
+            "Direct SNR": f"{float(row['direct_snr_db']):.1f} dB",
+            "Reflected SNR": f"{float(row['reflected_snr_db']):.1f} dB",
+            "R corrected": format_signed(float(row["corrected_db"])),
+            "Valid": "yes" if row["measurement_valid"] else "no",
+        }
+        for row in history[-14:][::-1]
+    ]
+    ui.table(pd.DataFrame(rows))
 
 
 def render_signal(
     frame: Frame, history: list[dict[str, Any]], window_s: int
 ) -> None:
-    """Render the signal-analysis workstation."""
+    """Render the signal workbench: flow diagram, history chart, metric strip."""
+    flow_col, chart_col, metric_col = st.columns([1.0, 2.05, 0.55], gap="small")
+    with flow_col:
+        with st.container(border=True):
+            ui.panel_header("Hardware Signal Flow")
+            workbench.signal_flow(frame)
+
+    with chart_col:
+        with st.container(border=True):
+            head, toggle = st.columns([1.0, 0.24], vertical_alignment="center")
+            with head:
+                ui.panel_header("RF Signal & Reflectivity History", f"{_window_label(window_s)} WINDOW")
+            with toggle:
+                view = st.segmented_control(
+                    "History view",
+                    options=["chart", "data"],
+                    format_func=lambda value: ":material/show_chart:" if value == "chart" else ":material/table_rows:",
+                    default="chart",
+                    key="signal_history_view",
+                    label_visibility="collapsed",
+                )
+            if view == "data":
+                _signal_history_table(history)
+            else:
+                _chart(
+                    signal_history_figure(history, window_s, frame.frame_index + 1),
+                    "signal_history",
+                )
+            st.caption(
+                f"Direct and reflected SNR on the left axis (low-SNR limit "
+                f"{HEALTH['low_snr_db']:.1f} dB); corrected reflectivity on the right axis."
+            )
+
+    with metric_col:
+        with st.container(border=True):
+            ui.panel_header("Metric Strip")
+            workbench.hero_metrics(frame)
+
     ui.metric_strip(
         [
             ("Direct SNR", f"{frame.signal.direct_snr_db:.1f} dB", ui.channel_state(frame.signal.direct_snr_db)),
             ("Reflected SNR", f"{frame.signal.reflected_snr_db:.1f} dB", ui.channel_state(frame.signal.reflected_snr_db)),
             ("Direct power", f"{frame.signal.direct_power_dbm:.1f} dBm", "cyan"),
-            ("Reflected power", f"{frame.signal.reflected_power_dbm:.1f} dBm", "amber"),
+            ("Reflected power", f"{frame.signal.reflected_power_dbm:.1f} dBm", "reflected"),
             ("Noise floor", f"{frame.signal.noise_floor_dbm:.1f} dBm", "blue"),
-            ("R raw", format_signed(frame.r_raw_db), "amber"),
+            ("R raw", format_signed(frame.r_raw_db), "reflected"),
             ("R corrected", format_signed(frame.r_corrected_db), "blue"),
             ("Gain difference", f"{frame.hardware.stored_gain_difference_db:+.2f} dB", ui.calibration_state(frame.hardware.stored_gain_difference_db)),
         ]
     )
 
-    with st.container(border=True):
-        ui.panel_header(
-            "Correlation profile",
-            "±3 CHIPS · FULL-CODE INTEGRATION",
-            "cyan",
-        )
-        _chart(correlation_figure(frame), "signal_correlation")
-        st.caption(
-            "Reported SNR and R_raw are host-integrated values. The plotted "
-            "peaks are single-period correlation diagnostics; the reflected "
-            f"path peaks at {frame.signal.reflected_peak_lag_chips:.2f} chips."
-        )
-
-    label = _window_label(window_s)
-    left, right = st.columns([1.35, 1.0], gap="small")
-    with left:
+    corr_col, peak_col = st.columns([1.5, 1.0], gap="small")
+    with corr_col:
         with st.container(border=True):
-            ui.panel_header("Channel SNR history", f"{label} WINDOW")
-            _chart(snr_history_figure(history, window_s), "signal_snr")
+            ui.panel_header(
+                "Correlation profile",
+                "±3 CHIPS · FULL-CODE INTEGRATION",
+                "cyan",
+            )
+            _chart(correlation_figure(frame), "signal_correlation")
             st.caption(
-                f"Low-SNR limit {HEALTH['low_snr_db']:.1f} dB · full-score "
-                f"reference {HEALTH['snr_full_db']:.1f} dB."
+                "Reported SNR and R_raw are host-integrated values. The plotted "
+                "peaks are single-period correlation diagnostics; the reflected "
+                f"path peaks at {frame.signal.reflected_peak_lag_chips:.2f} chips."
             )
 
-    with right:
+    with peak_col:
         with st.container(border=True):
             ui.panel_header("Peak diagnostics", "CURRENT FRAME", "green")
             rows = [
@@ -242,7 +296,7 @@ def render_signal(
     left, right = st.columns(2, gap="small")
     with left:
         with st.container(border=True):
-            ui.panel_header("Reflectivity budget", "CURRENT FRAME", "amber")
+            ui.panel_header("Reflectivity budget", "CURRENT FRAME", "reflected")
             rows = [
                 ("Baseline R_raw", f"{frame.baseline_raw_db:+.2f} dB"),
                 ("Raw change", f"{frame.raw_change_db:+.2f} dB"),
@@ -352,7 +406,7 @@ def render_health(frame: Frame, history: list[dict[str, Any]], window_s: int) ->
     left, right = st.columns([1.2, 1.0], gap="small")
     with left:
         with st.container(border=True):
-            ui.panel_header("Classifier verdict", "EVIDENCE", "amber")
+            ui.panel_header("Classifier verdict", "EVIDENCE", "blue")
             ui.verdict(frame.classification)
             st.caption(
                 f"Calibration change {frame.cal_error_change_db:+.2f} dB · raw "
@@ -362,7 +416,7 @@ def render_health(frame: Frame, history: list[dict[str, Any]], window_s: int) ->
 
     with right:
         with st.container(border=True):
-            ui.panel_header("Active flags", f"{len(frame.health.flags)} ACTIVE", "red" if any(flag.severity == "fault" for flag in frame.health.flags) else "amber")
+            ui.panel_header("Active flags", f"{len(frame.health.flags)} ACTIVE", "red" if any(flag.severity == "fault" for flag in frame.health.flags) else ("amber" if frame.health.flags else "green"))
             ui.flag_feed(frame.health.flags)
 
     with st.container(border=True):

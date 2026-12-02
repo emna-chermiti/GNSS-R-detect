@@ -16,7 +16,7 @@ from dashboard.backend.hardware_model import (
 from dashboard.backend.source import Event, Frame
 from dashboard import ui
 from dashboard.common import format_age
-from dashboard.figures import PLOT_CONFIG, calibration_figure, detector_figure
+from dashboard.figures import PLOT_CONFIG, calibration_figure, detector_figure, recolor
 
 
 def _rf_frame(frame: Frame) -> pd.DataFrame:
@@ -125,7 +125,7 @@ def render_hardware(
             ("Mode", frame.mode.replace("_", " ").title(), "cyan" if frame.measurement_valid else "warn"),
             ("Switches", " ".join(str(bit) for bit in sample.switches), "neutral"),
             ("Direct gain", f"{sample.direct_gain_db:+.2f} dB", "cyan"),
-            ("Reflected gain", f"{sample.reflected_gain_db:+.2f} dB", "amber"),
+            ("Reflected gain", f"{sample.reflected_gain_db:+.2f} dB", "reflected"),
             ("Detector in", f"{sample.detector_power_dbm:.1f} dBm", "blue"),
             ("Detector out", f"{sample.detector_v:.3f} V", ui.detector_state(sample.detector_v)),
             ("ADC", str(sample.adc_counts), "neutral"),
@@ -188,14 +188,18 @@ def render_hardware(
         with st.container(border=True):
             ui.panel_header("Calibration history", ui.WINDOW_LABELS.get(window_s, "15 MIN"), "blue")
             st.plotly_chart(
-                calibration_figure(
-                    history,
-                    HEALTH["gain_drift_warn_db"],
-                    HEALTH["gain_fault_db"],
-                    window_s,
+                recolor(
+                    calibration_figure(
+                        history,
+                        HEALTH["gain_drift_warn_db"],
+                        HEALTH["gain_fault_db"],
+                        window_s,
+                    ),
+                    bool(st.session_state.get("dark_mode", False)),
                 ),
                 width="stretch",
                 config=PLOT_CONFIG,
+                theme=None,
                 key="hardware_calibration",
             )
             st.caption(
@@ -206,14 +210,18 @@ def render_hardware(
     with st.container(border=True):
         ui.panel_header("Detector stability", "USABLE OUTPUT WINDOW", "blue")
         st.plotly_chart(
-            detector_figure(
-                history,
-                HEALTH["detector_min_v"],
-                HEALTH["detector_max_v"],
-                window_s,
+            recolor(
+                detector_figure(
+                    history,
+                    HEALTH["detector_min_v"],
+                    HEALTH["detector_max_v"],
+                    window_s,
+                ),
+                bool(st.session_state.get("dark_mode", False)),
             ),
             width="stretch",
             config=PLOT_CONFIG,
+            theme=None,
             key="hardware_detector",
         )
         st.caption(
